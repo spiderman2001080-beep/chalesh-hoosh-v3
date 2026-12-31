@@ -1,0 +1,780 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated player account state including progression, coins, owned shop items, equipped cosmetics, records, missions, achievements, and settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the account owner"
+        },
+        "playerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Display name shown inside the game"
+        },
+        "xp": {
+          "type": "number",
+          "description": "Total experience points"
+        },
+        "coins": {
+          "type": "number",
+          "description": "In-game coin balance"
+        },
+        "chests": {
+          "type": "number",
+          "description": "Unopened treasure chests count"
+        },
+        "totalGames": {
+          "type": "number",
+          "description": "Total completed matches"
+        },
+        "totalCorrect": {
+          "type": "number",
+          "description": "Total correct answers"
+        },
+        "totalAnswered": {
+          "type": "number",
+          "description": "Total answered questions"
+        },
+        "bestStreak": {
+          "type": "number",
+          "description": "Highest consecutive correct answer streak"
+        },
+        "highScore": {
+          "type": "number",
+          "description": "Highest single-match score"
+        },
+        "botWins": {
+          "type": "number",
+          "description": "Wins against training bots"
+        },
+        "memoryWins": {
+          "type": "number",
+          "description": "Wins in memory mode"
+        },
+        "onlineWins": {
+          "type": "number",
+          "description": "Wins in online multiplayer mode"
+        },
+        "dailyLastCompletedDay": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Calendar day key of last daily challenge completion"
+        },
+        "loginStreak": {
+          "type": "number",
+          "description": "Consecutive daily login reward streak"
+        },
+        "loginLastClaimDay": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Calendar day key of last daily login reward claim"
+        },
+        "bossesDefeated": {
+          "type": "array",
+          "description": "IDs of defeated boss stages (bounded)"
+        },
+        "ownedItems": {
+          "type": "array",
+          "description": "IDs of purchased or default shop items (bounded)"
+        },
+        "claimedAchievements": {
+          "type": "array",
+          "description": "IDs of claimed achievements (bounded)"
+        },
+        "equipped": {
+          "type": "object",
+          "description": "Currently equipped cosmetic item IDs"
+        },
+        "missions": {
+          "type": "object",
+          "description": "Daily and weekly mission progress state"
+        },
+        "modeBestScores": {
+          "type": "object",
+          "description": "Best score per competition mode"
+        },
+        "categoryBests": {
+          "type": "object",
+          "description": "Aggregated best metrics per quiz category"
+        },
+        "settings": {
+          "type": "object",
+          "description": "Player audio, vibration, and round length settings"
+        },
+        "appliedCoinTxIds": {
+          "type": "array",
+          "description": "IDs of server-verified coin transactions already applied to prevent duplicate crediting"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Initial account creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last synchronization timestamp"
+        }
+      },
+      "required": ["ownerId", "playerName", "xp", "coins", "chests", "totalGames", "highScore"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated private account metadata (PII) readable and writable only by the account owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 180,
+          "format": "email"
+        },
+        "emailVerified": {
+          "type": "boolean"
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email"]
+    },
+    "UserAvatar": {
+      "title": "UserAvatar",
+      "description": "Optimized cropped profile photo stored in an isolated subcollection document to keep main account writes compact.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 140000,
+          "pattern": "^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$"
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/webp", "image/jpeg", "image/png"]
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "dataUrl", "mimeType"]
+    },
+    "MatchHistoryEntry": {
+      "title": "MatchHistoryEntry",
+      "description": "Individual match record stored under user's private history subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["easy", "medium", "hard"]
+        },
+        "score": {
+          "type": "number"
+        },
+        "correctCount": {
+          "type": "number"
+        },
+        "totalQuestions": {
+          "type": "number"
+        },
+        "maxStreak": {
+          "type": "number"
+        },
+        "stars": {
+          "type": "number"
+        },
+        "xpEarned": {
+          "type": "number"
+        },
+        "coinsEarned": {
+          "type": "number"
+        }
+      },
+      "required": ["ownerId", "id", "date", "category", "difficulty", "score", "correctCount", "totalQuestions"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII leaderboard ranking entry containing only display name and game metrics.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "score": {
+          "type": "number"
+        },
+        "level": {
+          "type": "number"
+        },
+        "accuracy": {
+          "type": "number"
+        },
+        "bestStreak": {
+          "type": "number"
+        },
+        "totalGames": {
+          "type": "number"
+        },
+        "skinId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "frameId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "isVerifiedOwner": {
+          "type": "boolean",
+          "description": "True only for verified game owner account (enforced by rules and server)"
+        },
+        "isVip": {
+          "type": "boolean",
+          "description": "True only for verified owner or users with an active Firestore subscription"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "playerName", "score", "level", "accuracy", "bestStreak", "totalGames"]
+    },
+    "SupportReport": {
+      "title": "SupportReport",
+      "description": "Bug report, feedback, or support message submitted from the Support screen.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "message": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 2000
+        },
+        "playerName": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "senderEmail": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "in_progress", "resolved", "archived"]
+        },
+        "ownerNote": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "ownerReply": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Public reply written by the game owner visible only to the submitting user and the owner"
+        },
+        "repliedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp when the owner replied"
+        },
+        "repliedByName": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Display name of the owner who replied"
+        },
+        "userReadReply": {
+          "type": "boolean",
+          "description": "False when owner posts a new reply so the user sees an unread notification"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "topic", "message"]
+    },
+    "UserSubscription": {
+      "title": "UserSubscription",
+      "description": "Owner/server-controlled VIP subscription entitlement document. Users can only read their own record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playerName": { "type": "string", "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 180 },
+        "plan": { "type": "string", "enum": ["vip_monthly", "owner_permanent"] },
+        "status": { "type": "string", "enum": ["active", "expired", "revoked"] },
+        "priceToman": { "type": "number" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": ["string", "null"] },
+        "expiresAtMs": { "type": ["number", "null"] },
+        "isPermanent": { "type": "boolean" },
+        "source": { "type": "string", "enum": ["owner_grant", "verified_payment", "system_owner"] },
+        "grantedBy": { "type": "string", "maxLength": 64 },
+        "paymentRef": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "plan", "status", "priceToman", "startedAt", "isPermanent", "source", "updatedAt"]
+    },
+    "VipPaymentRequest": {
+      "title": "VipPaymentRequest",
+      "description": "User-submitted VIP payment verification request. Created with status pending; only Owner can approve or reject.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playerName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "userEmail": { "type": "string", "maxLength": 180 },
+        "plan": { "type": "string", "enum": ["vip_monthly"] },
+        "amountToman": { "type": "number" },
+        "trackingCode": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "note": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "ownerResponse": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "ownerId", "playerName", "plan", "amountToman", "trackingCode", "status", "createdAt", "updatedAt"]
+    },
+    "CoinTransaction": {
+      "title": "CoinTransaction",
+      "description": "Immutable audit ledger record for verified coin pack purchases and owner coin grants. Users can only read their own records.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playerName": { "type": "string", "maxLength": 24 },
+        "userEmail": { "type": "string", "maxLength": 180 },
+        "packId": { "type": "string", "maxLength": 32 },
+        "packTitle": { "type": "string", "maxLength": 60 },
+        "coins": { "type": "number" },
+        "amountToman": { "type": "number" },
+        "gateway": { "type": "string", "enum": ["zarinpal", "idpay", "owner_grant"] },
+        "status": { "type": "string", "enum": ["pending", "verified", "failed", "owner_grant"] },
+        "refId": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "userId", "packId", "coins", "amountToman", "gateway", "status", "createdAt"]
+    },
+    "AppConfigSettings": {
+      "title": "AppConfigSettings",
+      "description": "Global game announcement, VIP pricing display, and coin pack pricing controlled strictly by Owner.",
+      "type": "object",
+      "properties": {
+        "announcementText": { "type": "string", "maxLength": 240 },
+        "vipPriceToman": { "type": "number" },
+        "vipMonthlyDays": { "type": "number" },
+        "maintenanceNotice": { "type": "string", "maxLength": 240 },
+        "coinPackPrices": { "type": "object", "description": "Optional per-pack Toman prices configured by Owner (null = unset)" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vipPriceToman", "vipMonthlyDays", "updatedAt"]
+    },
+    "ClanProfile": {
+      "title": "ClanProfile",
+      "description": "Per-user pointer storing active clan ID and role for cross-device discovery.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clanId": { "type": ["string", "null"] },
+        "clanName": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["leader", "manager", "member", "none"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "clanId", "role", "updatedAt"]
+    },
+    "ClanSummary": {
+      "title": "ClanSummary",
+      "description": "Permanent authoritative public non-PII clan record stored in Cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "description": { "type": "string", "maxLength": 320 },
+        "emblem": { "type": "string", "maxLength": 24 },
+        "banner": { "type": "string", "maxLength": 24 },
+        "inviteCode": { "type": "string", "maxLength": 20 },
+        "joinMode": { "type": "string", "enum": ["open", "approval"] },
+        "leaderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "leaderName": { "type": "string", "maxLength": 24 },
+        "leaderIsOwner": { "type": "boolean" },
+        "score": { "type": "number" },
+        "xp": { "type": "number" },
+        "level": { "type": "number" },
+        "league": { "type": "string", "enum": ["bronze", "silver", "gold", "diamond", "legendary"] },
+        "memberCount": { "type": "number" },
+        "warsWon": { "type": "number" },
+        "warsPlayed": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "leaderId", "emblem", "banner", "score", "xp", "level", "league", "memberCount", "updatedAt"]
+    },
+    "ClanMember": {
+      "title": "ClanMember",
+      "description": "Persistent member record inside a clan subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playerName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "role": { "type": "string", "enum": ["leader", "manager", "member"] },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "contributedScore": { "type": "number" },
+        "contributedXp": { "type": "number" },
+        "matchesPlayed": { "type": "number" },
+        "skinId": { "type": "string", "maxLength": 32 },
+        "frameId": { "type": "string", "maxLength": 32 },
+        "isVerifiedOwner": { "type": "boolean" },
+        "isVip": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "playerName", "role", "joinedAt", "contributedScore", "contributedXp", "matchesPlayed"]
+    },
+    "ClanJoinRequest": {
+      "title": "ClanJoinRequest",
+      "description": "Pending membership request for an approval-mode clan.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playerName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "skinId": { "type": "string", "maxLength": 32 },
+        "note": { "type": "string", "maxLength": 200 },
+        "requestedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "playerName", "requestedAt"]
+    },
+    "ClanBannedUser": {
+      "title": "ClanBannedUser",
+      "description": "User banned from joining or interacting in a specific clan.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playerName": { "type": "string", "maxLength": 24 },
+        "bannedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 200 },
+        "bannedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "playerName", "bannedBy", "reason", "bannedAt"]
+    },
+    "ClanChatMessage": {
+      "title": "ClanChatMessage",
+      "description": "Persistent clan group chat message.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "clanId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playerName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "role": { "type": "string", "enum": ["leader", "manager", "member"] },
+        "isVerifiedOwner": { "type": "boolean" },
+        "isVip": { "type": "boolean" },
+        "text": { "type": "string", "maxLength": 400 },
+        "deleted": { "type": "boolean" },
+        "deletedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clanId", "userId", "playerName", "role", "text", "createdAt"]
+    },
+    "ClanChatReport": {
+      "title": "ClanChatReport",
+      "description": "Moderation report for an offensive clan chat message.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "clanId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "messageText": { "type": "string", "maxLength": 400 },
+        "targetUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetPlayerName": { "type": "string", "maxLength": 24 },
+        "reporterUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterPlayerName": { "type": "string", "maxLength": 24 },
+        "reason": { "type": "string", "maxLength": 260 },
+        "status": { "type": "string", "enum": ["open", "resolved_deleted", "resolved_dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "resolvedAt": { "type": "string", "maxLength": 40 },
+        "resolvedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "clanId", "messageId", "targetUserId", "reporterUserId", "reason", "status", "createdAt"]
+    },
+    "ClanWar": {
+      "title": "ClanWar",
+      "description": "Persistent clan-vs-clan group tournament record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "challengerClanId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "challengerName": { "type": "string", "maxLength": 32 },
+        "challengerEmblem": { "type": "string", "maxLength": 24 },
+        "challengerBanner": { "type": "string", "maxLength": 24 },
+        "challengerScore": { "type": "number" },
+        "challengerMatches": { "type": "number" },
+        "opponentClanId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "opponentName": { "type": "string", "maxLength": 32 },
+        "opponentEmblem": { "type": "string", "maxLength": 24 },
+        "opponentBanner": { "type": "string", "maxLength": 24 },
+        "opponentScore": { "type": "number" },
+        "opponentMatches": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "active", "finished"] },
+        "durationHours": { "type": "number" },
+        "winnerClanId": { "type": ["string", "null"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "startedAt": { "type": ["string", "null"] },
+        "endsAt": { "type": ["string", "null"] },
+        "finishedAt": { "type": ["string", "null"] }
+      },
+      "required": ["id", "challengerClanId", "challengerName", "opponentClanId", "opponentName", "status", "durationHours", "createdBy", "createdAt"]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Per-user synced UI preferences for language, global theme, custom colors, opacity, wallpaper filter settings, and country code.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "language": { "type": "string", "enum": ["fa", "en", "ar", "tr", "fr", "de", "es", "ru", "zh", "ja", "ko", "hi"] },
+        "themeId": {
+          "type": "string",
+          "enum": [
+            "neon_purple", "cosmic_purple", "ocean_cyan", "royal_gold", "emerald_arena",
+            "fiery_red", "minimal_white", "crystal_glass", "cyberpunk", "galactic",
+            "sunset_gold", "midnight_rose"
+          ]
+        },
+        "countryCode": { "type": "string", "minLength": 2, "maxLength": 10 },
+        "appearance": { "type": "object", "description": "Validated themeId, panelOpacity, customColors hex map, wallpaperEnabled, and wallpaperFilters (no image blobs)" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "language", "themeId", "countryCode", "updatedAt"]
+    },
+    "VazhehProgress": {
+      "title": "VazhehProgress",
+      "description": "Per-account VazhehChin word game progress with bounded collections and monotonic score enforcement.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "totalScore": { "type": "number" },
+        "totalWordsFound": { "type": "number" },
+        "totalExtraWordsFound": { "type": "number" },
+        "completedLevels": { "type": "object", "description": "Map of completed level IDs to stars/bestScore/completedAt (max 300 keys)" },
+        "unlockedChapters": { "type": "array", "description": "Unlocked chapter IDs (max 8)" },
+        "claimedMilestones": { "type": "array", "description": "Claimed milestone chest IDs (max 60)" },
+        "claimedChapterRewards": { "type": "array", "description": "Claimed chapter completion IDs (max 12)" },
+        "claimedAchievements": { "type": "array", "description": "Claimed achievement IDs (max 40)" },
+        "dailyCompletedDays": { "type": "array", "description": "Recent daily challenge dates (max 60)" },
+        "dailyStreak": { "type": "number" },
+        "lastPlayedChapterId": { "type": "string", "enum": ["garden", "ice", "ancient", "forest", "fire", "galaxy", "palace", "ocean"] },
+        "lastPlayedLevelNumber": { "type": "number" },
+        "timedWins": { "type": "number" },
+        "perfectLevels": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
+      },
+      "required": ["ownerId", "totalScore", "totalWordsFound", "totalExtraWordsFound", "completedLevels", "unlockedChapters", "lastPlayedChapterId", "lastPlayedLevelNumber", "updatedAt"]
+    },
+    "VazhehLeaderboardEntry": {
+      "title": "VazhehLeaderboardEntry",
+      "description": "Public non-PII competitive leaderboard record for VazhehChin.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "totalScore": { "type": "number" },
+        "levelsCompleted": { "type": "number" },
+        "totalStars": { "type": "number" },
+        "wordsFound": { "type": "number" },
+        "chaptersUnlocked": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
+      },
+      "required": ["ownerId", "playerName", "totalScore", "levelsCompleted", "totalStars", "wordsFound", "chaptersUnlocked", "updatedAt"]
+    },
+    "GamesSuiteProgress": {
+      "title": "GamesSuiteProgress",
+      "description": "Per-account unified progress for the 5 new independent games (escape, numbers, memory_pro, shapes, spot_diff).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "totalScore": { "type": "number" },
+        "levelsCompleted": { "type": "number" },
+        "totalStars": { "type": "number" },
+        "games": { "type": "object", "description": "Per-game progress map (keys: escape, numbers, memory_pro, shapes, spot_diff)" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
+      },
+      "required": ["ownerId", "totalScore", "levelsCompleted", "totalStars", "games", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private player progress, economy, shop ownership, cosmetics, missions, achievements, and settings."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Strictly isolated PII document (email, verification status, provider)."
+    },
+    "/users/{userId}/avatar/{docId}": {
+      "schema": { "$ref": "#/entities/UserAvatar" },
+      "description": "Isolated optimized profile photo owned strictly by the user."
+    },
+    "/users/{userId}/history/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchHistoryEntry" },
+      "description": "User's private match history subcollection."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII leaderboard entries written exclusively by their owners."
+    },
+    "/supportReports/{reportId}": {
+      "schema": { "$ref": "#/entities/SupportReport" },
+      "description": "User bug reports and support submissions (create-only for signed-in users)."
+    },
+    "/subscriptions/{userId}": {
+      "schema": { "$ref": "#/entities/UserSubscription" },
+      "description": "Owner/server-controlled VIP subscription entitlements."
+    },
+    "/vipRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/VipPaymentRequest" },
+      "description": "Pending VIP payment verification requests reviewed by Owner."
+    },
+    "/appConfig/{docId}": {
+      "schema": { "$ref": "#/entities/AppConfigSettings" },
+      "description": "Public global announcement, VIP pricing, and coin pack pricing settings managed by Owner."
+    },
+    "/coinTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/CoinTransaction" },
+      "description": "Immutable owner/server-controlled coin purchase and grant audit ledger."
+    },
+    "/clanProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/ClanProfile" },
+      "description": "Per-user pointer storing active clan membership for cross-device discovery."
+    },
+    "/clans/{clanId}": {
+      "schema": { "$ref": "#/entities/ClanSummary" },
+      "description": "Permanent authoritative public non-PII clan summaries."
+    },
+    "/clans/{clanId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ClanMember" },
+      "description": "Persistent clan membership and score contributions."
+    },
+    "/clans/{clanId}/joinRequests/{reqUid}": {
+      "schema": { "$ref": "#/entities/ClanJoinRequest" },
+      "description": "Pending join requests for approval-mode clans."
+    },
+    "/clans/{clanId}/bannedUsers/{bannedUid}": {
+      "schema": { "$ref": "#/entities/ClanBannedUser" },
+      "description": "Users banned from the clan."
+    },
+    "/clans/{clanId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ClanChatMessage" },
+      "description": "Persistent real-time clan chat messages."
+    },
+    "/clans/{clanId}/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ClanChatReport" },
+      "description": "Clan chat moderation reports."
+    },
+    "/clanWars/{warId}": {
+      "schema": { "$ref": "#/entities/ClanWar" },
+      "description": "Persistent clan-vs-clan tournament matches."
+    },
+    "/userPreferences/{userId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Per-user synced language, theme, and country preferences."
+    },
+    "/vazhehProgress/{userId}": {
+      "schema": "VazhehProgress",
+      "description": "Per-account VazhehChin game progress with monotonic anti-cheat bounds."
+    },
+    "/vazhehLeaderboard/{userId}": {
+      "schema": "VazhehLeaderboardEntry",
+      "description": "Public non-PII VazhehChin competitive leaderboard."
+    },
+    "/gamesProgress/{userId}": {
+      "schema": { "$ref": "#/entities/GamesSuiteProgress" },
+      "description": "Per-account unified progress for Escape Room, Number Play, Memory Match Pro, Shape Builder, and Spot the Difference."
+    }
+  }
+}

@@ -1,0 +1,1047 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isOwnerRole() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        (
+          request.auth.token.email == 'spiderman.200.1080@gmail.com' ||
+          request.auth.token.email == 'spiderman.2001080@gmail.com'
+        ) &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
+    }
+
+    function hasActiveVipSubscription(userId) {
+      return exists(/databases/$(database)/documents/subscriptions/$(userId)) &&
+        get(/databases/$(database)/documents/subscriptions/$(userId)).data.status == 'active' &&
+        (
+          get(/databases/$(database)/documents/subscriptions/$(userId)).data.isPermanent == true ||
+          get(/databases/$(database)/documents/subscriptions/$(userId)).data.expiresAtMs > request.time.toMillis()
+        );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedNumber(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isValidBoundedStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['ownerId', 'playerName', 'xp', 'coins', 'chests', 'totalGames', 'highScore']) &&
+        data.keys().hasOnly([
+          'ownerId', 'playerName', 'xp', 'coins', 'chests',
+          'totalGames', 'totalCorrect', 'totalAnswered', 'bestStreak', 'highScore',
+          'botWins', 'memoryWins', 'onlineWins', 'dailyLastCompletedDay',
+          'loginStreak', 'loginLastClaimDay', 'bossesDefeated', 'ownedItems',
+          'claimedAchievements', 'equipped', 'missions', 'modeBestScores',
+          'categoryBests', 'settings', 'appliedCoinTxIds', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isBoundedString(data.playerName, 1, 24) &&
+        isBoundedNumber(data.xp, 0, 10000000) &&
+        isBoundedNumber(data.coins, 0, 5000000) &&
+        isBoundedNumber(data.chests, 0, 5000) &&
+        isBoundedNumber(data.totalGames, 0, 100000) &&
+        isBoundedNumber(data.highScore, 0, 1000000) &&
+        (!('totalCorrect' in data) || isBoundedNumber(data.totalCorrect, 0, 1000000)) &&
+        (!('totalAnswered' in data) || isBoundedNumber(data.totalAnswered, 0, 1000000)) &&
+        (!('bestStreak' in data) || isBoundedNumber(data.bestStreak, 0, 10000)) &&
+        (!('botWins' in data) || isBoundedNumber(data.botWins, 0, 100000)) &&
+        (!('memoryWins' in data) || isBoundedNumber(data.memoryWins, 0, 100000)) &&
+        (!('onlineWins' in data) || isBoundedNumber(data.onlineWins, 0, 100000)) &&
+        (!('loginStreak' in data) || isBoundedNumber(data.loginStreak, 0, 365)) &&
+        (!('dailyLastCompletedDay' in data) || isBoundedString(data.dailyLastCompletedDay, 0, 20)) &&
+        (!('loginLastClaimDay' in data) || isBoundedString(data.loginLastClaimDay, 0, 20)) &&
+        (!('bossesDefeated' in data) || isValidBoundedStringList(data.bossesDefeated, 20)) &&
+        (!('ownedItems' in data) || isValidBoundedStringList(data.ownedItems, 140)) &&
+        (!('claimedAchievements' in data) || isValidBoundedStringList(data.claimedAchievements, 60)) &&
+        (!('appliedCoinTxIds' in data) || isValidBoundedStringList(data.appliedCoinTxIds, 200)) &&
+        (!('equipped' in data) || (data.equipped is map && data.equipped.keys().size() <= 30)) &&
+        (!('missions' in data) || (data.missions is map && data.missions.keys().size() <= 60)) &&
+        (!('modeBestScores' in data) || (data.modeBestScores is map && data.modeBestScores.keys().size() <= 40)) &&
+        (!('categoryBests' in data) || (data.categoryBests is map && data.categoryBests.keys().size() <= 40)) &&
+        (!('settings' in data) || (data.settings is map && data.settings.keys().size() <= 40));
+    }
+
+    function isValidUserUpdateDelta() {
+      return isOwnerRole() || (
+        (incoming().coins - existing().coins) <= 100000 &&
+        (incoming().xp - existing().xp) <= 50000 &&
+        (incoming().highScore - existing().highScore) <= 25000 &&
+        incoming().totalGames >= existing().totalGames &&
+        (
+          !('ownedItems' in existing()) ||
+          ('ownedItems' in incoming() && incoming().ownedItems.size() >= existing().ownedItems.size())
+        ) &&
+        (
+          !('appliedCoinTxIds' in existing()) ||
+          ('appliedCoinTxIds' in incoming() && incoming().appliedCoinTxIds.size() >= existing().appliedCoinTxIds.size())
+        )
+      );
+    }
+
+    function isValidPrivateInfo(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email']) &&
+        data.keys().hasOnly(['ownerId', 'email', 'emailVerified', 'provider', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isBoundedString(data.email, 0, 180) &&
+        (!('emailVerified' in data) || data.emailVerified is bool) &&
+        (!('provider' in data) || isBoundedString(data.provider, 0, 40));
+    }
+
+    function isValidUserAvatar(data, userId) {
+      return data.keys().hasAll(['ownerId', 'dataUrl', 'mimeType']) &&
+        data.keys().hasOnly(['ownerId', 'dataUrl', 'mimeType', 'width', 'height', 'sizeBytes', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        (data.mimeType in ['image/webp', 'image/jpeg', 'image/png']) &&
+        isBoundedString(data.dataUrl, 30, 140000) &&
+        data.dataUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$') &&
+        (!('width' in data) || isBoundedNumber(data.width, 32, 512)) &&
+        (!('height' in data) || isBoundedNumber(data.height, 32, 512)) &&
+        (!('sizeBytes' in data) || isBoundedNumber(data.sizeBytes, 10, 110000));
+    }
+
+    function isValidHistoryEntry(data, userId, matchId) {
+      return data.keys().hasAll(['ownerId', 'id', 'date', 'category', 'difficulty', 'score', 'correctCount', 'totalQuestions']) &&
+        data.keys().hasOnly([
+          'ownerId', 'id', 'date', 'mode', 'category', 'difficulty',
+          'score', 'correctCount', 'totalQuestions', 'maxStreak',
+          'stars', 'xpEarned', 'coinsEarned', 'won'
+        ]) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isBoundedString(data.id, 1, 64) &&
+        data.id == matchId &&
+        isBoundedString(data.date, 1, 40) &&
+        isBoundedString(data.category, 1, 40) &&
+        (data.difficulty in ['easy', 'medium', 'hard']) &&
+        isBoundedNumber(data.score, 0, 1000000) &&
+        isBoundedNumber(data.correctCount, 0, 500) &&
+        isBoundedNumber(data.totalQuestions, 1, 500) &&
+        (!('mode' in data) || isBoundedString(data.mode, 1, 40)) &&
+        (!('maxStreak' in data) || isBoundedNumber(data.maxStreak, 0, 500)) &&
+        (!('stars' in data) || isBoundedNumber(data.stars, 0, 3)) &&
+        (!('xpEarned' in data) || isBoundedNumber(data.xpEarned, 0, 50000)) &&
+        (!('coinsEarned' in data) || isBoundedNumber(data.coinsEarned, 0, 50000)) &&
+        (!('won' in data) || data.won is bool);
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll(['ownerId', 'playerName', 'score', 'level', 'accuracy', 'bestStreak', 'totalGames']) &&
+        data.keys().hasOnly([
+          'ownerId', 'playerName', 'score', 'level', 'accuracy',
+          'bestStreak', 'totalGames', 'skinId', 'frameId', 'isVerifiedOwner', 'isVip', 'updatedAt'
+        ]) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isBoundedString(data.playerName, 1, 24) &&
+        isBoundedNumber(data.score, 0, 1000000) &&
+        isBoundedNumber(data.level, 1, 999) &&
+        isBoundedNumber(data.accuracy, 0, 100) &&
+        isBoundedNumber(data.bestStreak, 0, 10000) &&
+        isBoundedNumber(data.totalGames, 0, 100000) &&
+        (!('skinId' in data) || isBoundedString(data.skinId, 1, 32)) &&
+        (!('frameId' in data) || isBoundedString(data.frameId, 1, 32)) &&
+        (!('isVerifiedOwner' in data) || (
+          data.isVerifiedOwner is bool &&
+          (data.isVerifiedOwner == false || isOwnerRole())
+        )) &&
+        (!('isVip' in data) || (
+          data.isVip is bool &&
+          (data.isVip == false || isOwnerRole() || hasActiveVipSubscription(userId))
+        ));
+    }
+
+    function isValidSupportReport(data) {
+      return data.keys().hasAll(['ownerId', 'topic', 'message']) &&
+        data.keys().hasOnly([
+          'ownerId', 'topic', 'subject', 'category', 'message',
+          'playerName', 'senderEmail', 'status', 'ownerNote',
+          'ownerReply', 'repliedAt', 'repliedByName', 'userReadReply',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId == request.auth.uid &&
+        isBoundedString(data.topic, 1, 100) &&
+        isBoundedString(data.message, 5, 2000) &&
+        (!('subject' in data) || isBoundedString(data.subject, 1, 120)) &&
+        (!('category' in data) || isBoundedString(data.category, 1, 60)) &&
+        (!('playerName' in data) || isBoundedString(data.playerName, 1, 24)) &&
+        (!('senderEmail' in data) || isBoundedString(data.senderEmail, 0, 180)) &&
+        (!('status' in data) || data.status == 'new') &&
+        (!('ownerNote' in data) || data.ownerNote == '') &&
+        (!('ownerReply' in data) || data.ownerReply == '') &&
+        (!('repliedAt' in data) || data.repliedAt == '') &&
+        (!('repliedByName' in data) || data.repliedByName == '') &&
+        (!('userReadReply' in data) || data.userReadReply == true);
+    }
+
+    function isValidOwnerReportUpdate(data) {
+      return data.keys().hasOnly([
+          'ownerId', 'topic', 'subject', 'category', 'message',
+          'playerName', 'senderEmail', 'status', 'ownerNote',
+          'ownerReply', 'repliedAt', 'repliedByName', 'userReadReply',
+          'createdAt', 'updatedAt'
+        ]) &&
+        (!('status' in data) || (data.status in ['new', 'in_progress', 'resolved', 'archived'])) &&
+        (!('ownerNote' in data) || isBoundedString(data.ownerNote, 0, 1000)) &&
+        (!('ownerReply' in data) || isBoundedString(data.ownerReply, 0, 2000)) &&
+        (!('repliedAt' in data) || isBoundedString(data.repliedAt, 0, 40)) &&
+        (!('repliedByName' in data) || isBoundedString(data.repliedByName, 0, 24)) &&
+        (!('userReadReply' in data) || data.userReadReply is bool) &&
+        (!('updatedAt' in data) || isBoundedString(data.updatedAt, 0, 40));
+    }
+
+    function isValidUserReplyReadAck() {
+      return isSignedIn() &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['userReadReply', 'updatedAt']) &&
+        incoming().userReadReply == true &&
+        (!('updatedAt' in incoming()) || isBoundedString(incoming().updatedAt, 0, 40));
+    }
+
+    function isValidSubscription(data, userId) {
+      return data.keys().hasAll(['userId', 'plan', 'status', 'priceToman', 'startedAt', 'isPermanent', 'source', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'userId', 'playerName', 'email', 'plan', 'status', 'priceToman',
+          'startedAt', 'expiresAt', 'expiresAtMs', 'isPermanent',
+          'source', 'grantedBy', 'paymentRef', 'updatedAt'
+        ]) &&
+        data.userId == userId &&
+        (data.plan in ['vip_monthly', 'owner_permanent']) &&
+        (data.status in ['active', 'expired', 'revoked']) &&
+        isBoundedNumber(data.priceToman, 0, 10000000) &&
+        isBoundedString(data.startedAt, 1, 40) &&
+        data.isPermanent is bool &&
+        (data.source in ['owner_grant', 'verified_payment', 'system_owner']) &&
+        isBoundedString(data.updatedAt, 1, 40) &&
+        (!('playerName' in data) || isBoundedString(data.playerName, 0, 24)) &&
+        (!('email' in data) || isBoundedString(data.email, 0, 180)) &&
+        (!('expiresAt' in data) || data.expiresAt == null || isBoundedString(data.expiresAt, 1, 40)) &&
+        (!('expiresAtMs' in data) || data.expiresAtMs == null || isBoundedNumber(data.expiresAtMs, 0, 4102444800000)) &&
+        (!('grantedBy' in data) || isBoundedString(data.grantedBy, 0, 64)) &&
+        (!('paymentRef' in data) || isBoundedString(data.paymentRef, 0, 120));
+    }
+
+    function isValidVipRequestCreate(data, requestId) {
+      return data.keys().hasAll(['id', 'ownerId', 'playerName', 'plan', 'amountToman', 'trackingCode', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'playerName', 'userEmail', 'plan', 'amountToman',
+          'trackingCode', 'note', 'status', 'ownerResponse', 'createdAt', 'updatedAt', 'reviewedAt'
+        ]) &&
+        data.id == requestId &&
+        data.ownerId == request.auth.uid &&
+        isBoundedString(data.playerName, 1, 24) &&
+        (!('userEmail' in data) || isBoundedString(data.userEmail, 0, 180)) &&
+        data.plan == 'vip_monthly' &&
+        data.amountToman == 40000 &&
+        isBoundedString(data.trackingCode, 3, 80) &&
+        (!('note' in data) || isBoundedString(data.note, 0, 500)) &&
+        data.status == 'pending' &&
+        (!('ownerResponse' in data) || data.ownerResponse == '') &&
+        (!('reviewedAt' in data) || data.reviewedAt == '') &&
+        isBoundedString(data.createdAt, 1, 40) &&
+        isBoundedString(data.updatedAt, 1, 40);
+    }
+
+    function isValidVipRequestReview(data) {
+      return data.keys().hasOnly([
+          'id', 'ownerId', 'playerName', 'userEmail', 'plan', 'amountToman',
+          'trackingCode', 'note', 'status', 'ownerResponse', 'createdAt', 'updatedAt', 'reviewedAt'
+        ]) &&
+        (data.status in ['pending', 'approved', 'rejected']) &&
+        (!('ownerResponse' in data) || isBoundedString(data.ownerResponse, 0, 600)) &&
+        (!('reviewedAt' in data) || isBoundedString(data.reviewedAt, 0, 40)) &&
+        (!('updatedAt' in data) || isBoundedString(data.updatedAt, 1, 40));
+    }
+
+    function isValidCoinPackPrices(val) {
+      return val is map &&
+        val.keys().hasOnly(['pack_500', 'pack_1200', 'pack_3000', 'pack_7000', 'pack_15000']) &&
+        (!('pack_500' in val) || val.pack_500 == null || isBoundedNumber(val.pack_500, 1, 100000000)) &&
+        (!('pack_1200' in val) || val.pack_1200 == null || isBoundedNumber(val.pack_1200, 1, 100000000)) &&
+        (!('pack_3000' in val) || val.pack_3000 == null || isBoundedNumber(val.pack_3000, 1, 100000000)) &&
+        (!('pack_7000' in val) || val.pack_7000 == null || isBoundedNumber(val.pack_7000, 1, 100000000)) &&
+        (!('pack_15000' in val) || val.pack_15000 == null || isBoundedNumber(val.pack_15000, 1, 100000000));
+    }
+
+    function isValidCoinTransaction(data, txId) {
+      return data.keys().hasAll(['id', 'userId', 'packId', 'coins', 'amountToman', 'gateway', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'playerName', 'userEmail', 'packId', 'packTitle',
+          'coins', 'amountToman', 'gateway', 'status', 'refId', 'createdAt', 'verifiedAt', 'updatedAt'
+        ]) &&
+        data.id == txId &&
+        isBoundedString(data.userId, 1, 128) &&
+        isBoundedString(data.packId, 1, 32) &&
+        isBoundedNumber(data.coins, 1, 1000000) &&
+        isBoundedNumber(data.amountToman, 0, 100000000) &&
+        (data.gateway in ['zarinpal', 'idpay', 'owner_grant']) &&
+        (data.status in ['pending', 'verified', 'failed', 'owner_grant']) &&
+        isBoundedString(data.createdAt, 1, 40) &&
+        (!('playerName' in data) || isBoundedString(data.playerName, 0, 24)) &&
+        (!('userEmail' in data) || isBoundedString(data.userEmail, 0, 180)) &&
+        (!('packTitle' in data) || isBoundedString(data.packTitle, 0, 60)) &&
+        (!('refId' in data) || isBoundedString(data.refId, 0, 120)) &&
+        (!('verifiedAt' in data) || isBoundedString(data.verifiedAt, 0, 40)) &&
+        (!('updatedAt' in data) || isBoundedString(data.updatedAt, 0, 40));
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['vipPriceToman', 'vipMonthlyDays', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'announcementText', 'vipPriceToman', 'vipMonthlyDays',
+          'maintenanceNotice', 'coinPackPrices', 'updatedAt'
+        ]) &&
+        (!('announcementText' in data) || isBoundedString(data.announcementText, 0, 240)) &&
+        isBoundedNumber(data.vipPriceToman, 0, 10000000) &&
+        isBoundedNumber(data.vipMonthlyDays, 1, 365) &&
+        (!('maintenanceNotice' in data) || isBoundedString(data.maintenanceNotice, 0, 240)) &&
+        (!('coinPackPrices' in data) || isValidCoinPackPrices(data.coinPackPrices)) &&
+        isBoundedString(data.updatedAt, 1, 40);
+    }
+
+    // Private User Account Document
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserAccount(incoming(), userId) &&
+        (isOwnerRole() || (incoming().coins <= 50000 && incoming().xp <= 50000 && incoming().highScore <= 50000));
+      allow update: if isValidId(userId) && isOwner(userId) && isValidUserAccount(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        isValidUserUpdateDelta();
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Isolated PII metadata
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isValidPrivateInfo(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isValidPrivateInfo(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId;
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+
+      // Isolated optimized profile avatar photo
+      match /avatar/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isValidUserAvatar(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isValidUserAvatar(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId;
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+
+      // User's private match history
+      match /history/{matchId} {
+        allow get: if isValidId(userId) && isValidId(matchId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(matchId) && isOwner(userId) && isValidHistoryEntry(incoming(), userId, matchId);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(matchId) && isOwner(userId);
+      }
+    }
+
+    // Public non-PII Leaderboard (readable by everyone, writable only by owner; VIP/Owner badges strictly enforced)
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if existing().score >= 0;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidLeaderboardEntry(incoming(), userId) &&
+        (isOwnerRole() || (incoming().score <= 50000 && incoming().level <= 50));
+      allow update: if isValidId(userId) && (
+        (
+          isOwner(userId) &&
+          isValidLeaderboardEntry(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          (
+            isOwnerRole() || (
+              incoming().score >= existing().score &&
+              (incoming().score - existing().score) <= 50000 &&
+              incoming().level >= existing().level &&
+              (incoming().level - existing().level) <= 25 &&
+              incoming().bestStreak >= existing().bestStreak &&
+              incoming().totalGames >= existing().totalGames
+            )
+          )
+        ) ||
+        (isOwnerRole() && incoming().diff(existing()).affectedKeys().hasOnly(['isVip', 'updatedAt']) &&
+          incoming().ownerId == existing().ownerId && incoming().isVip is bool)
+      );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isOwnerRole());
+    }
+
+    // Support / Bug Reports (signed-in create; owner reads/manages/replies all; user reads own & acks reply)
+    match /supportReports/{reportId} {
+      allow get: if isValidId(reportId) && (isOwnerRole() || (isSignedIn() && existing().ownerId == request.auth.uid));
+      allow list: if isOwnerRole() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(reportId) && isSignedIn() && isValidSupportReport(incoming());
+      allow update: if isValidId(reportId) && (
+        (isOwnerRole() && isValidOwnerReportUpdate(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().message == existing().message &&
+          incoming().topic == existing().topic) ||
+        isValidUserReplyReadAck()
+      );
+      allow delete: if isValidId(reportId) && isOwnerRole();
+    }
+
+    // VIP Subscriptions (READ own or owner; WRITE strictly Owner-only — zero client self-activation!)
+    match /subscriptions/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isOwnerRole());
+      allow list: if isOwnerRole();
+      allow create: if isValidId(userId) && isOwnerRole() && isValidSubscription(incoming(), userId);
+      allow update: if isValidId(userId) && isOwnerRole() && isValidSubscription(incoming(), userId) &&
+        incoming().userId == existing().userId;
+      allow delete: if isValidId(userId) && isOwnerRole();
+    }
+
+    // VIP Payment Verification Requests (signed-in create pending; Owner approves/rejects/deletes)
+    match /vipRequests/{requestId} {
+      allow get: if isValidId(requestId) && (isOwnerRole() || (isSignedIn() && existing().ownerId == request.auth.uid));
+      allow list: if isOwnerRole() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(requestId) && isSignedIn() && isValidVipRequestCreate(incoming(), requestId);
+      allow update: if isValidId(requestId) && isOwnerRole() && isValidVipRequestReview(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().amountToman == existing().amountToman &&
+        incoming().trackingCode == existing().trackingCode &&
+        incoming().plan == existing().plan &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(requestId) && isOwnerRole();
+    }
+
+    // Global Game Config & Announcements (public read, Owner-only write)
+    match /appConfig/{docId} {
+      allow get: if docId == 'global';
+      allow list: if false;
+      allow create: if docId == 'global' && isOwnerRole() && isValidAppConfig(incoming());
+      allow update: if docId == 'global' && isOwnerRole() && isValidAppConfig(incoming());
+      allow delete: if docId == 'global' && isOwnerRole();
+    }
+
+    // Coin Purchase Transactions Audit Ledger (immutable; READ own or owner; WRITE strictly Owner-only)
+    match /coinTransactions/{txId} {
+      allow get: if isValidId(txId) && (isOwnerRole() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isOwnerRole() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(txId) && isOwnerRole() && isValidCoinTransaction(incoming(), txId);
+      allow update: if false;
+      allow delete: if isValidId(txId) && isOwnerRole();
+    }
+
+    function isValidClanProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'clanId', 'role', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'clanId', 'clanName', 'role', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        (data.clanId == null || isBoundedString(data.clanId, 1, 64)) &&
+        (!('clanName' in data) || isBoundedString(data.clanName, 0, 32)) &&
+        (data.role in ['leader', 'manager', 'member', 'none']) &&
+        isBoundedString(data.updatedAt, 1, 40);
+    }
+
+    function isValidClanMirror(data, clanId) {
+      return data.keys().hasAll(['id', 'name', 'leaderId', 'emblem', 'banner', 'score', 'xp', 'level', 'league', 'memberCount', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'description', 'emblem', 'banner', 'inviteCode',
+          'joinMode', 'leaderId', 'leaderName', 'leaderIsOwner', 'score', 'xp',
+          'level', 'league', 'memberCount', 'warsWon', 'warsPlayed',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == clanId &&
+        isBoundedString(data.name, 2, 32) &&
+        (!('description' in data) || isBoundedString(data.description, 0, 320)) &&
+        isBoundedString(data.emblem, 1, 24) &&
+        isBoundedString(data.banner, 1, 24) &&
+        (!('inviteCode' in data) || isBoundedString(data.inviteCode, 0, 20)) &&
+        (!('joinMode' in data) || (data.joinMode in ['open', 'approval'])) &&
+        isBoundedString(data.leaderId, 1, 128) &&
+        (!('leaderName' in data) || isBoundedString(data.leaderName, 0, 24)) &&
+        (!('leaderIsOwner' in data) || data.leaderIsOwner is bool) &&
+        isBoundedNumber(data.score, 0, 100000000) &&
+        isBoundedNumber(data.xp, 0, 100000000) &&
+        isBoundedNumber(data.level, 1, 999) &&
+        (data.league in ['bronze', 'silver', 'gold', 'diamond', 'legendary']) &&
+        isBoundedNumber(data.memberCount, 1, 50) &&
+        (!('warsWon' in data) || isBoundedNumber(data.warsWon, 0, 100000)) &&
+        (!('warsPlayed' in data) || isBoundedNumber(data.warsPlayed, 0, 100000)) &&
+        (!('createdAt' in data) || isBoundedString(data.createdAt, 0, 40)) &&
+        isBoundedString(data.updatedAt, 1, 40);
+    }
+
+    function isClanLeader(clanId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/clans/$(clanId)) &&
+        get(/databases/$(database)/documents/clans/$(clanId)).data.leaderId == request.auth.uid;
+    }
+
+    function isClanMember(clanId) {
+      return isSignedIn() && (
+        isClanLeader(clanId) ||
+        exists(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid))
+      );
+    }
+
+    function isClanStaff(clanId) {
+      return isSignedIn() && (
+        isOwnerRole() ||
+        isClanLeader(clanId) ||
+        (
+          exists(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid)).data.role in ['leader', 'manager']
+        )
+      );
+    }
+
+    function isNotBannedFromClan(clanId, uid) {
+      return !exists(/databases/$(database)/documents/clans/$(clanId)/bannedUsers/$(uid));
+    }
+
+    function isValidClanMember(data, memberId) {
+      return data.keys().hasAll(['userId', 'playerName', 'role', 'joinedAt', 'contributedScore', 'contributedXp', 'matchesPlayed']) &&
+        data.keys().hasOnly([
+          'userId', 'playerName', 'role', 'joinedAt', 'contributedScore',
+          'contributedXp', 'matchesPlayed', 'skinId', 'frameId',
+          'isVerifiedOwner', 'isVip', 'updatedAt'
+        ]) &&
+        data.userId == memberId &&
+        isBoundedString(data.playerName, 1, 24) &&
+        (data.role in ['leader', 'manager', 'member']) &&
+        isBoundedString(data.joinedAt, 1, 40) &&
+        isBoundedNumber(data.contributedScore, 0, 100000000) &&
+        isBoundedNumber(data.contributedXp, 0, 100000000) &&
+        isBoundedNumber(data.matchesPlayed, 0, 1000000) &&
+        (!('skinId' in data) || isBoundedString(data.skinId, 0, 32)) &&
+        (!('frameId' in data) || isBoundedString(data.frameId, 0, 32)) &&
+        (!('isVerifiedOwner' in data) || data.isVerifiedOwner is bool) &&
+        (!('isVip' in data) || data.isVip is bool) &&
+        (!('updatedAt' in data) || isBoundedString(data.updatedAt, 0, 40));
+    }
+
+    function isValidClanJoinRequest(data, reqUid) {
+      return data.keys().hasAll(['userId', 'playerName', 'requestedAt']) &&
+        data.keys().hasOnly(['userId', 'playerName', 'skinId', 'note', 'requestedAt']) &&
+        data.userId == reqUid &&
+        isBoundedString(data.playerName, 1, 24) &&
+        (!('skinId' in data) || isBoundedString(data.skinId, 0, 32)) &&
+        (!('note' in data) || isBoundedString(data.note, 0, 200)) &&
+        isBoundedString(data.requestedAt, 1, 40);
+    }
+
+    function isValidClanBan(data, bannedUid) {
+      return data.keys().hasAll(['userId', 'playerName', 'bannedBy', 'reason', 'bannedAt']) &&
+        data.keys().hasOnly(['userId', 'playerName', 'bannedBy', 'reason', 'bannedAt']) &&
+        data.userId == bannedUid &&
+        isBoundedString(data.playerName, 0, 24) &&
+        isBoundedString(data.bannedBy, 1, 128) &&
+        isBoundedString(data.reason, 0, 200) &&
+        isBoundedString(data.bannedAt, 1, 40);
+    }
+
+    function isValidClanMessage(data, clanId, messageId) {
+      return data.keys().hasAll(['id', 'clanId', 'userId', 'playerName', 'role', 'text', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'clanId', 'userId', 'playerName', 'role', 'isVerifiedOwner',
+          'isVip', 'text', 'deleted', 'deletedAt', 'createdAt'
+        ]) &&
+        data.id == messageId &&
+        data.clanId == clanId &&
+        isBoundedString(data.userId, 1, 128) &&
+        isBoundedString(data.playerName, 1, 24) &&
+        (data.role in ['leader', 'manager', 'member']) &&
+        (!('isVerifiedOwner' in data) || data.isVerifiedOwner is bool) &&
+        (!('isVip' in data) || data.isVip is bool) &&
+        isBoundedString(data.text, 0, 400) &&
+        (!('deleted' in data) || data.deleted is bool) &&
+        (!('deletedAt' in data) || isBoundedString(data.deletedAt, 0, 40)) &&
+        isBoundedString(data.createdAt, 1, 40);
+    }
+
+    function isValidClanReport(data, clanId, reportId) {
+      return data.keys().hasAll([
+          'id', 'clanId', 'messageId', 'messageText', 'targetUserId',
+          'targetPlayerName', 'reporterUserId', 'reporterPlayerName',
+          'reason', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'clanId', 'messageId', 'messageText', 'targetUserId',
+          'targetPlayerName', 'reporterUserId', 'reporterPlayerName',
+          'reason', 'status', 'createdAt', 'resolvedAt', 'resolvedBy'
+        ]) &&
+        data.id == reportId &&
+        data.clanId == clanId &&
+        isBoundedString(data.messageId, 1, 64) &&
+        isBoundedString(data.messageText, 0, 400) &&
+        isBoundedString(data.targetUserId, 1, 128) &&
+        isBoundedString(data.targetPlayerName, 0, 24) &&
+        isBoundedString(data.reporterUserId, 1, 128) &&
+        isBoundedString(data.reporterPlayerName, 0, 24) &&
+        isBoundedString(data.reason, 1, 260) &&
+        (data.status in ['open', 'resolved_deleted', 'resolved_dismissed']) &&
+        isBoundedString(data.createdAt, 1, 40) &&
+        (!('resolvedAt' in data) || isBoundedString(data.resolvedAt, 0, 40)) &&
+        (!('resolvedBy' in data) || isBoundedString(data.resolvedBy, 0, 128));
+    }
+
+    function isValidClanWar(data, warId) {
+      return data.keys().hasAll([
+          'id', 'challengerClanId', 'challengerName', 'challengerEmblem',
+          'challengerBanner', 'challengerScore', 'challengerMatches',
+          'opponentClanId', 'opponentName', 'opponentEmblem',
+          'opponentBanner', 'opponentScore', 'opponentMatches',
+          'status', 'durationHours', 'createdBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'challengerClanId', 'challengerName', 'challengerEmblem',
+          'challengerBanner', 'challengerScore', 'challengerMatches',
+          'opponentClanId', 'opponentName', 'opponentEmblem',
+          'opponentBanner', 'opponentScore', 'opponentMatches',
+          'status', 'durationHours', 'winnerClanId', 'createdBy',
+          'createdAt', 'startedAt', 'endsAt', 'finishedAt'
+        ]) &&
+        data.id == warId &&
+        isBoundedString(data.challengerClanId, 1, 64) &&
+        isBoundedString(data.challengerName, 1, 32) &&
+        isBoundedString(data.challengerEmblem, 1, 24) &&
+        isBoundedString(data.challengerBanner, 1, 24) &&
+        isBoundedNumber(data.challengerScore, 0, 100000000) &&
+        isBoundedNumber(data.challengerMatches, 0, 1000000) &&
+        isBoundedString(data.opponentClanId, 1, 64) &&
+        isBoundedString(data.opponentName, 1, 32) &&
+        isBoundedString(data.opponentEmblem, 1, 24) &&
+        isBoundedString(data.opponentBanner, 1, 24) &&
+        isBoundedNumber(data.opponentScore, 0, 100000000) &&
+        isBoundedNumber(data.opponentMatches, 0, 1000000) &&
+        (data.status in ['pending', 'active', 'finished']) &&
+        isBoundedNumber(data.durationHours, 1, 168) &&
+        (!('winnerClanId' in data) || data.winnerClanId == null || isBoundedString(data.winnerClanId, 1, 64)) &&
+        isBoundedString(data.createdBy, 1, 128) &&
+        isBoundedString(data.createdAt, 1, 40) &&
+        (!('startedAt' in data) || data.startedAt == null || isBoundedString(data.startedAt, 1, 40)) &&
+        (!('endsAt' in data) || data.endsAt == null || isBoundedString(data.endsAt, 1, 40)) &&
+        (!('finishedAt' in data) || data.finishedAt == null || isBoundedString(data.finishedAt, 1, 40));
+    }
+
+    // Per-user Clan membership pointer (cross-device quick reference)
+    match /clanProfiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isOwnerRole());
+      allow list: if isOwnerRole();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidClanProfile(incoming(), userId);
+      allow update: if isValidId(userId) && isOwner(userId) && isValidClanProfile(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isOwnerRole());
+    }
+
+    // Permanent authoritative Clan documents and subcollections
+    match /clans/{clanId} {
+      allow get: if isValidId(clanId);
+      allow list: if existing().score >= 0;
+      allow create: if isValidId(clanId) && isSignedIn() && isValidClanMirror(incoming(), clanId) &&
+        (incoming().leaderId == request.auth.uid || isOwnerRole()) &&
+        (!('leaderIsOwner' in incoming()) || incoming().leaderIsOwner == false || isOwnerRole());
+      allow update: if isValidId(clanId) && isSignedIn() && isValidClanMirror(incoming(), clanId) &&
+        incoming().id == existing().id &&
+        (!('leaderIsOwner' in incoming()) || incoming().leaderIsOwner == false || isOwnerRole() || ('leaderIsOwner' in existing() && existing().leaderIsOwner == true)) && (
+          isOwnerRole() ||
+          existing().leaderId == request.auth.uid ||
+          (
+            isClanStaff(clanId) &&
+            incoming().leaderId == existing().leaderId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'emblem', 'banner', 'joinMode',
+              'memberCount', 'score', 'xp', 'level', 'league',
+              'warsWon', 'warsPlayed', 'updatedAt'
+            ])
+          ) ||
+          (
+            isClanMember(clanId) &&
+            incoming().leaderId == existing().leaderId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'score', 'xp', 'level', 'league', 'memberCount',
+              'warsWon', 'warsPlayed', 'updatedAt'
+            ]) &&
+            incoming().score >= existing().score &&
+            (incoming().score - existing().score) <= 15000 &&
+            incoming().xp >= existing().xp &&
+            (incoming().xp - existing().xp) <= 15000 &&
+            incoming().level >= existing().level &&
+            (incoming().level - existing().level) <= 5 &&
+            incoming().memberCount >= existing().memberCount - 1 &&
+            incoming().memberCount <= existing().memberCount + 1 &&
+            (!('warsWon' in existing()) || ('warsWon' in incoming() && incoming().warsWon >= existing().warsWon && (incoming().warsWon - existing().warsWon) <= 1)) &&
+            (!('warsPlayed' in existing()) || ('warsPlayed' in incoming() && incoming().warsPlayed >= existing().warsPlayed && (incoming().warsPlayed - existing().warsPlayed) <= 1))
+          ) ||
+          (
+            existing().joinMode == 'open' &&
+            isNotBannedFromClan(clanId, request.auth.uid) &&
+            incoming().leaderId == existing().leaderId &&
+            incoming().memberCount == existing().memberCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(clanId) && isSignedIn() &&
+        (existing().leaderId == request.auth.uid || isOwnerRole());
+
+      match /members/{memberId} {
+        allow get: if isValidId(clanId) && isValidId(memberId) &&
+          (isOwner(memberId) || isClanMember(clanId) || isOwnerRole());
+        allow list: if isValidId(clanId) && (isClanMember(clanId) || isOwnerRole());
+        allow create: if isValidId(clanId) && isValidId(memberId) && isSignedIn() &&
+          isValidClanMember(incoming(), memberId) &&
+          (!('isVerifiedOwner' in incoming()) || incoming().isVerifiedOwner == false || isOwnerRole()) && (
+            isOwnerRole() ||
+            (isOwner(memberId) && isClanLeader(clanId) && incoming().role == 'leader') ||
+            (isOwner(memberId) && incoming().role == 'member' &&
+              exists(/databases/$(database)/documents/clans/$(clanId)) &&
+              get(/databases/$(database)/documents/clans/$(clanId)).data.joinMode == 'open' &&
+              isNotBannedFromClan(clanId, memberId)) ||
+            (isClanStaff(clanId) && incoming().role == 'member' && isNotBannedFromClan(clanId, memberId))
+          );
+        allow update: if isValidId(clanId) && isValidId(memberId) && isSignedIn() &&
+          isValidClanMember(incoming(), memberId) &&
+          incoming().userId == existing().userId &&
+          (!('isVerifiedOwner' in incoming()) || incoming().isVerifiedOwner == false || isOwnerRole() || ('isVerifiedOwner' in existing() && existing().isVerifiedOwner == true)) && (
+            isOwnerRole() ||
+            isClanLeader(clanId) ||
+            (
+              isClanStaff(clanId) &&
+              existing().role != 'leader' &&
+              incoming().role in ['manager', 'member'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+            ) ||
+            (
+              isOwner(memberId) &&
+              incoming().role == existing().role &&
+              (!('isVerifiedOwner' in incoming()) || incoming().isVerifiedOwner == false || ('isVerifiedOwner' in existing() && existing().isVerifiedOwner == true)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'playerName', 'contributedScore', 'contributedXp',
+                'matchesPlayed', 'skinId', 'frameId', 'isVip', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(clanId) && isValidId(memberId) && (
+          isOwnerRole() ||
+          isOwner(memberId) ||
+          isClanLeader(clanId) ||
+          (isClanStaff(clanId) && existing().role != 'leader')
+        );
+      }
+
+      match /joinRequests/{reqUid} {
+        allow get: if isValidId(clanId) && isValidId(reqUid) &&
+          (isOwner(reqUid) || isClanStaff(clanId) || isOwnerRole());
+        allow list: if isValidId(clanId) && (isClanStaff(clanId) || isOwnerRole());
+        allow create: if isValidId(clanId) && isValidId(reqUid) && isOwner(reqUid) &&
+          isValidClanJoinRequest(incoming(), reqUid) &&
+          isNotBannedFromClan(clanId, reqUid);
+        allow update: if false;
+        allow delete: if isValidId(clanId) && isValidId(reqUid) &&
+          (isOwner(reqUid) || isClanStaff(clanId) || isOwnerRole());
+      }
+
+      match /bannedUsers/{bannedUid} {
+        allow get: if isValidId(clanId) && isValidId(bannedUid) &&
+          (isOwner(bannedUid) || isClanStaff(clanId) || isOwnerRole());
+        allow list: if isValidId(clanId) && (isClanStaff(clanId) || isOwnerRole());
+        allow create: if isValidId(clanId) && isValidId(bannedUid) &&
+          (isClanStaff(clanId) || isOwnerRole()) &&
+          isValidClanBan(incoming(), bannedUid) &&
+          incoming().bannedBy == request.auth.uid;
+        allow update: if false;
+        allow delete: if isValidId(clanId) && isValidId(bannedUid) &&
+          (isClanStaff(clanId) || isOwnerRole());
+      }
+
+      match /messages/{messageId} {
+        allow get: if isValidId(clanId) && isValidId(messageId) &&
+          (isClanMember(clanId) || isOwnerRole());
+        allow list: if isValidId(clanId) && (isClanMember(clanId) || isOwnerRole());
+        allow create: if isValidId(clanId) && isValidId(messageId) && isClanMember(clanId) &&
+          isValidClanMessage(incoming(), clanId, messageId) &&
+          incoming().userId == request.auth.uid &&
+          (!('isVerifiedOwner' in incoming()) || incoming().isVerifiedOwner == false || isOwnerRole()) &&
+          (
+            isOwnerRole() ||
+            (incoming().role == 'leader' && isClanLeader(clanId)) ||
+            (exists(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid)) &&
+              incoming().role == get(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid)).data.role)
+          );
+        allow update: if isValidId(clanId) && isValidId(messageId) &&
+          isValidClanMessage(incoming(), clanId, messageId) &&
+          (isClanStaff(clanId) || isOwnerRole() || isOwner(existing().userId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['deleted', 'deletedAt', 'text']);
+        allow delete: if isValidId(clanId) && isValidId(messageId) &&
+          (isClanStaff(clanId) || isOwnerRole());
+      }
+
+      match /reports/{reportId} {
+        allow get: if isValidId(clanId) && isValidId(reportId) &&
+          (isClanStaff(clanId) || isOwnerRole());
+        allow list: if isValidId(clanId) && (isClanStaff(clanId) || isOwnerRole());
+        allow create: if isValidId(clanId) && isValidId(reportId) && isClanMember(clanId) &&
+          isValidClanReport(incoming(), clanId, reportId) &&
+          incoming().reporterUserId == request.auth.uid &&
+          incoming().status == 'open';
+        allow update: if isValidId(clanId) && isValidId(reportId) &&
+          (isClanStaff(clanId) || isOwnerRole()) &&
+          isValidClanReport(incoming(), clanId, reportId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedAt', 'resolvedBy']);
+        allow delete: if isValidId(clanId) && isValidId(reportId) &&
+          (isClanLeader(clanId) || isOwnerRole());
+      }
+    }
+
+    match /clanWars/{warId} {
+      allow get: if isValidId(warId);
+      allow list: if existing().status in ['pending', 'active', 'finished'];
+      allow create: if isValidId(warId) && isSignedIn() &&
+        isValidClanWar(incoming(), warId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().status == 'pending' &&
+        (isClanStaff(incoming().challengerClanId) || isOwnerRole());
+      allow update: if isValidId(warId) && isSignedIn() &&
+        isValidClanWar(incoming(), warId) &&
+        incoming().id == existing().id && (
+          isOwnerRole() ||
+          (
+            isClanStaff(existing().opponentClanId) &&
+            existing().status == 'pending' &&
+            incoming().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startedAt', 'endsAt'])
+          ) ||
+          (
+            (isClanMember(existing().challengerClanId) || isClanMember(existing().opponentClanId)) &&
+            existing().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'challengerScore', 'challengerMatches',
+              'opponentScore', 'opponentMatches',
+              'status', 'winnerClanId', 'finishedAt'
+            ]) &&
+            incoming().challengerScore >= existing().challengerScore &&
+            (incoming().challengerScore - existing().challengerScore) <= 15000 &&
+            incoming().opponentScore >= existing().opponentScore &&
+            (incoming().opponentScore - existing().opponentScore) <= 15000 &&
+            incoming().challengerMatches >= existing().challengerMatches &&
+            (incoming().challengerMatches - existing().challengerMatches) <= 5 &&
+            incoming().opponentMatches >= existing().opponentMatches &&
+            (incoming().opponentMatches - existing().opponentMatches) <= 5
+          )
+        );
+      allow delete: if isValidId(warId) && isOwnerRole();
+    }
+
+    function isValidHexOrAbsent(m, key) {
+      return !(key in m) || (m[key] is string && m[key].matches('^#[0-9a-fA-F]{6}$'));
+    }
+
+    function isValidAppearanceConfig(app) {
+      return app is map &&
+        app.keys().hasAll(['themeId', 'panelOpacity', 'customColors', 'wallpaperEnabled', 'wallpaperFilters']) &&
+        app.keys().hasOnly(['themeId', 'panelOpacity', 'customColors', 'wallpaperEnabled', 'wallpaperFilters']) &&
+        (app.themeId in [
+          'neon_purple', 'cosmic_purple', 'ocean_cyan', 'royal_gold', 'emerald_arena',
+          'fiery_red', 'minimal_white', 'crystal_glass', 'cyberpunk', 'galactic',
+          'sunset_gold', 'midnight_rose'
+        ]) &&
+        isBoundedNumber(app.panelOpacity, 0.25, 1.0) &&
+        app.wallpaperEnabled is bool &&
+        app.customColors is map &&
+        app.customColors.keys().hasOnly([
+          'primary', 'secondary', 'accent', 'button',
+          'surface', 'text', 'bottomNav', 'topBar'
+        ]) &&
+        isValidHexOrAbsent(app.customColors, 'primary') &&
+        isValidHexOrAbsent(app.customColors, 'secondary') &&
+        isValidHexOrAbsent(app.customColors, 'accent') &&
+        isValidHexOrAbsent(app.customColors, 'button') &&
+        isValidHexOrAbsent(app.customColors, 'surface') &&
+        isValidHexOrAbsent(app.customColors, 'text') &&
+        isValidHexOrAbsent(app.customColors, 'bottomNav') &&
+        isValidHexOrAbsent(app.customColors, 'topBar') &&
+        app.wallpaperFilters is map &&
+        app.wallpaperFilters.keys().hasOnly(['darkness', 'brightness', 'blur', 'opacity']) &&
+        isBoundedNumber(app.wallpaperFilters.darkness, 0, 85) &&
+        isBoundedNumber(app.wallpaperFilters.brightness, 40, 160) &&
+        isBoundedNumber(app.wallpaperFilters.blur, 0, 24) &&
+        isBoundedNumber(app.wallpaperFilters.opacity, 10, 100);
+    }
+
+    function isValidUserPreferences(data, userId) {
+      return data.keys().hasAll(['ownerId', 'language', 'themeId', 'countryCode', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'language', 'themeId', 'countryCode', 'appearance', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        (data.language in ['fa', 'en', 'ar', 'tr', 'fr', 'de', 'es', 'ru', 'zh', 'ja', 'ko', 'hi']) &&
+        (data.themeId in [
+          'neon_purple', 'cosmic_purple', 'ocean_cyan', 'royal_gold', 'emerald_arena',
+          'fiery_red', 'minimal_white', 'crystal_glass', 'cyberpunk', 'galactic',
+          'sunset_gold', 'midnight_rose'
+        ]) &&
+        isBoundedString(data.countryCode, 2, 10) &&
+        (!('appearance' in data) || isValidAppearanceConfig(data.appearance)) &&
+        isBoundedString(data.updatedAt, 1, 40);
+    }
+
+    // Per-user synced UI preferences (language, theme, custom colors, opacity, wallpaper filters; NO images)
+    match /userPreferences/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isOwnerRole());
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserPreferences(incoming(), userId);
+      allow update: if isValidId(userId) && isOwner(userId) && isValidUserPreferences(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId;
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    function isValidVazhehProgress(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'totalScore', 'totalWordsFound', 'totalExtraWordsFound',
+          'completedLevels', 'unlockedChapters', 'lastPlayedChapterId',
+          'lastPlayedLevelNumber', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'totalScore', 'totalWordsFound', 'totalExtraWordsFound',
+          'completedLevels', 'unlockedChapters', 'claimedMilestones',
+          'claimedChapterRewards', 'claimedAchievements', 'dailyCompletedDays',
+          'dailyStreak', 'lastPlayedChapterId', 'lastPlayedLevelNumber',
+          'timedWins', 'perfectLevels', 'updatedAt'
+        ]) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isBoundedNumber(data.totalScore, 0, 2000000) &&
+        isBoundedNumber(data.totalWordsFound, 0, 200000) &&
+        isBoundedNumber(data.totalExtraWordsFound, 0, 200000) &&
+        data.completedLevels is map &&
+        data.completedLevels.keys().size() <= 300 &&
+        isValidBoundedStringList(data.unlockedChapters, 8) &&
+        (!('claimedMilestones' in data) || isValidBoundedStringList(data.claimedMilestones, 60)) &&
+        (!('claimedChapterRewards' in data) || isValidBoundedStringList(data.claimedChapterRewards, 12)) &&
+        (!('claimedAchievements' in data) || isValidBoundedStringList(data.claimedAchievements, 40)) &&
+        (!('dailyCompletedDays' in data) || isValidBoundedStringList(data.dailyCompletedDays, 60)) &&
+        (!('dailyStreak' in data) || isBoundedNumber(data.dailyStreak, 0, 3650)) &&
+        (data.lastPlayedChapterId in ['garden', 'ice', 'ancient', 'forest', 'fire', 'galaxy', 'palace', 'ocean']) &&
+        isBoundedNumber(data.lastPlayedLevelNumber, 1, 100) &&
+        (!('timedWins' in data) || isBoundedNumber(data.timedWins, 0, 50000)) &&
+        (!('perfectLevels' in data) || isBoundedNumber(data.perfectLevels, 0, 50000)) &&
+        isBoundedString(data.updatedAt, 1, 40);
+    }
+
+    function isValidVazhehLeaderboard(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'playerName', 'totalScore', 'levelsCompleted',
+          'totalStars', 'wordsFound', 'chaptersUnlocked', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'playerName', 'totalScore', 'levelsCompleted',
+          'totalStars', 'wordsFound', 'chaptersUnlocked', 'updatedAt'
+        ]) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isBoundedString(data.playerName, 1, 24) &&
+        isBoundedNumber(data.totalScore, 0, 2000000) &&
+        isBoundedNumber(data.levelsCompleted, 0, 300) &&
+        isBoundedNumber(data.totalStars, 0, 900) &&
+        isBoundedNumber(data.wordsFound, 0, 200000) &&
+        isBoundedNumber(data.chaptersUnlocked, 1, 8) &&
+        isBoundedString(data.updatedAt, 1, 40) &&
+        // Anti-spoof score ceiling mirrored from client formula
+        data.totalScore <= (data.levelsCompleted + 60) * 1850 + 150000;
+    }
+
+    // Per-account VazhehChin game progress (owner-only read/write, monotonic score/level bounds)
+    match /vazhehProgress/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isOwnerRole());
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidVazhehProgress(incoming(), userId) &&
+        (isOwnerRole() || (incoming().totalScore <= 250000 && incoming().completedLevels.keys().size() <= 240));
+      allow update: if isValidId(userId) && isOwner(userId) && isValidVazhehProgress(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        (isOwnerRole() || (
+          incoming().totalScore >= existing().totalScore &&
+          (incoming().totalScore - existing().totalScore) <= 50000 &&
+          incoming().totalWordsFound >= existing().totalWordsFound
+        ));
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Public non-PII VazhehChin Leaderboard (anti-cheat score ceiling & monotonic progress)
+    match /vazhehLeaderboard/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if existing().totalScore >= 0;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidVazhehLeaderboard(incoming(), userId) &&
+        (isOwnerRole() || incoming().totalScore <= 250000);
+      allow update: if isValidId(userId) && isOwner(userId) && isValidVazhehLeaderboard(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        (isOwnerRole() || (
+          incoming().totalScore >= existing().totalScore &&
+          (incoming().totalScore - existing().totalScore) <= 50000 &&
+          incoming().levelsCompleted >= existing().levelsCompleted &&
+          incoming().totalStars >= existing().totalStars
+        ));
+      allow delete: if isValidId(userId) && (isOwner(userId) || isOwnerRole());
+    }
+
+    function isValidGamesSuiteProgress(data, userId) {
+      return data.keys().hasAll(['ownerId', 'totalScore', 'levelsCompleted', 'totalStars', 'games', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'totalScore', 'levelsCompleted', 'totalStars', 'games', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isBoundedNumber(data.totalScore, 0, 5000000) &&
+        isBoundedNumber(data.levelsCompleted, 0, 500) &&
+        isBoundedNumber(data.totalStars, 0, 1500) &&
+        data.games is map &&
+        data.games.keys().hasOnly(['escape', 'numbers', 'memory_pro', 'shapes', 'spot_diff']) &&
+        isBoundedString(data.updatedAt, 1, 40);
+    }
+
+    // Per-account progress for the 5 independent suite games (owner-only read/write, monotonic bounds)
+    match /gamesProgress/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isOwnerRole());
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidGamesSuiteProgress(incoming(), userId) &&
+        (isOwnerRole() || (incoming().totalScore <= 200000 && incoming().levelsCompleted <= 80));
+      allow update: if isValidId(userId) && isOwner(userId) && isValidGamesSuiteProgress(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        (isOwnerRole() || (
+          incoming().totalScore >= existing().totalScore &&
+          (incoming().totalScore - existing().totalScore) <= 50000 &&
+          incoming().levelsCompleted >= existing().levelsCompleted &&
+          incoming().totalStars >= existing().totalStars
+        ));
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+  }
+}

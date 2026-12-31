@@ -1,0 +1,30 @@
+{
+  "appId": "ir.chaleshhoosh.app",
+  "appName": "چالش هوش",
+  "webDir": "dist",
+  "backgroundColor": "#1b1145",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#1b1145",
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 900,
+      "launchAutoHide": true,
+      "backgroundColor": "#1b1145",
+      "androidSplashResourceName": "splash",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#1b1145",
+      "overlaysWebView": false
+    }
+  }
+}

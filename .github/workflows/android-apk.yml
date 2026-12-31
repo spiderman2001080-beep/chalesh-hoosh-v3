@@ -1,0 +1,103 @@
+name: Build Android APK & AAB
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK (API 35)
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 35
+          packages: "platforms;android-35 build-tools;35.0.0 platform-tools"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: TypeScript check
+        run: npm run lint
+
+      - name: Build web assets & sync Capacitor Android
+        env:
+          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Configure release keystore (from GitHub Secrets)
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/chalesh-hoosh-release.jks
+            cat <<EOF > android/keystore.properties
+          storeFile=chalesh-hoosh-release.jks
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          EOF
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing configured."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "WARNING: Signing secrets not fully configured; release artifacts will be UNSIGNED."
+          fi
+
+      - name: Make gradlew executable
+        run: chmod +x android/gradlew
+
+      - name: Build Debug APK, Release APK, and Release AAB
+        working-directory: android
+        run: ./gradlew assembleDebug assembleRelease bundleRelease --stacktrace
+
+      - name: Verify APK & AAB outputs exist
+        run: |
+          DEBUG_APK=$(ls android/app/build/outputs/apk/debug/*.apk 2>/dev/null | head -n 1 || true)
+          RELEASE_APK=$(ls android/app/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1 || true)
+          RELEASE_AAB=$(ls android/app/build/outputs/bundle/release/*.aab 2>/dev/null | head -n 1 || true)
+          if [ -z "$DEBUG_APK" ] || [ -z "$RELEASE_APK" ] || [ -z "$RELEASE_AAB" ]; then
+            echo "ERROR: Missing expected build artifact(s)!"
+            echo "DEBUG_APK=${DEBUG_APK:-MISSING}"
+            echo "RELEASE_APK=${RELEASE_APK:-MISSING}"
+            echo "RELEASE_AAB=${RELEASE_AAB:-MISSING}"
+            exit 1
+          fi
+          ls -lh "$DEBUG_APK" "$RELEASE_APK" "$RELEASE_AAB"
+          {
+            echo "## Chalesh Housh Android Build Summary"
+            echo "- Debug APK: \`$DEBUG_APK\`"
+            echo "- Release APK: \`$RELEASE_APK\` (signed: \`${{ steps.signing.outputs.signed }}\`)"
+            echo "- Release AAB: \`$RELEASE_AAB\` (signed: \`${{ steps.signing.outputs.signed }}\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK & AAB Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chalesh-hoosh-android-artifacts
+          if-no-files-found: error
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab

@@ -1,0 +1,6 @@
+{
+  "name": "چالش هوش",
+  "description": "بازی جذاب کوییز و اطلاعات عمومی فارسی با ربات بامزه کوئیزی، ۸ دسته‌بندی، ۳ سطح دشواری و سیستم امتیازدهی و رکوردها",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
